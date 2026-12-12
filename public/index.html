@@ -1,0 +1,1549 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>そら塔（試作）— 3Dマルチで塔を登る</title>
+<style>
+  :root {
+    --cyan: #55D6F5;
+    --ink: #11151C;
+    --panel: #191F29;
+    --panel-soft: rgba(25, 31, 41, 0.86);
+    --text: #FFFFFF;
+    --muted: #A9B7C6;
+    --line: rgba(85, 214, 245, 0.35);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    background: var(--ink); color: var(--text);
+    font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  #game-canvas { position: fixed; inset: 0; display: block; }
+
+  /* ---------- 共通 ---------- */
+  .hidden { display: none !important; }
+  button {
+    font-family: inherit; cursor: pointer; border: none; border-radius: 12px;
+    font-weight: 700; transition: transform .12s ease, filter .12s ease;
+  }
+  button:active { transform: scale(0.97); }
+  .btn-primary { background: var(--cyan); color: var(--ink); padding: 14px 20px; font-size: 16px; }
+  .btn-primary:hover { filter: brightness(1.08); }
+  .btn-ghost {
+    background: rgba(255,255,255,0.08); color: var(--text);
+    border: 1px solid var(--line); padding: 13px 18px; font-size: 15px;
+  }
+  input[type="text"] {
+    font-family: inherit; font-size: 16px; color: var(--text);
+    background: rgba(255,255,255,0.07); border: 1px solid var(--line);
+    border-radius: 12px; padding: 13px 14px; width: 100%; outline: none;
+  }
+  input[type="text"]:focus { border-color: var(--cyan); }
+  input::placeholder { color: var(--muted); }
+
+  /* ---------- タイトル / 入室 ---------- */
+  #title-screen {
+    position: fixed; inset: 0; z-index: 30;
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(180deg, rgba(17,21,28,0.25), rgba(17,21,28,0.72));
+    padding: 20px;
+  }
+  .title-card {
+    width: min(400px, 100%); background: var(--panel-soft);
+    border: 1px solid var(--line); border-radius: 24px;
+    padding: 30px 26px 24px; backdrop-filter: blur(14px);
+    box-shadow: 0 24px 60px rgba(0,0,0,0.5); text-align: center;
+  }
+  .title-card h1 { margin: 0; font-size: 40px; letter-spacing: 0.14em; }
+  .title-card h1 .accent { color: var(--cyan); }
+  .title-sub { margin: 8px 0 22px; color: var(--muted); font-size: 13.5px; line-height: 1.7; }
+  .title-card label { display: block; text-align: left; font-size: 12.5px; color: var(--muted); margin: 0 2px 6px; }
+  .title-actions { display: grid; gap: 10px; margin-top: 14px; }
+  .join-row { display: grid; grid-template-columns: 1fr auto; gap: 10px; }
+  #join-code { text-transform: uppercase; letter-spacing: 0.3em; text-align: center; font-weight: 700; }
+  .title-note { margin-top: 16px; font-size: 12px; color: var(--muted); line-height: 1.7; }
+  #title-error { min-height: 20px; margin-top: 10px; color: #FF9DB0; font-size: 13px; font-weight: 700; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
+  .hud-top {
+    position: absolute; top: calc(10px + env(safe-area-inset-top)); left: 12px; right: 12px;
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+  }
+  .chip {
+    background: var(--panel-soft); border: 1px solid var(--line); border-radius: 14px;
+    padding: 8px 12px; font-size: 13px; backdrop-filter: blur(10px); pointer-events: auto;
+  }
+  .chip .label { color: var(--muted); font-size: 11px; display: block; }
+  #room-code { font-size: 19px; font-weight: 800; letter-spacing: 0.22em; color: var(--cyan); }
+  #players-chip ul { margin: 4px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.65; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .host-mark { color: var(--cyan); font-size: 11px; font-weight: 800; margin-left: 5px; }
+  .offline { color: var(--muted); }
+  #location-chip { text-align: center; }
+  #location-name { font-size: 16px; font-weight: 800; }
+  #crystal-line { margin-top: 3px; font-size: 14px; letter-spacing: 0.18em; color: var(--cyan); }
+  .hud-actions {
+    position: absolute; right: 12px; top: calc(118px + env(safe-area-inset-top));
+    display: grid; gap: 9px; pointer-events: auto;
+  }
+  .hud-actions button { padding: 12px 16px; font-size: 14.5px; box-shadow: 0 8px 22px rgba(0,0,0,0.35); }
+
+  #toast {
+    position: absolute; left: 50%; top: calc(96px + env(safe-area-inset-top));
+    transform: translateX(-50%) translateY(-8px);
+    background: var(--panel-soft); border: 1px solid var(--line); border-radius: 999px;
+    padding: 9px 18px; font-size: 14px; font-weight: 700; white-space: nowrap;
+    opacity: 0; transition: opacity .25s ease, transform .25s ease; pointer-events: none;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  #clear-banner {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 8px; pointer-events: none;
+    background: radial-gradient(ellipse at center, rgba(85,214,245,0.20), rgba(17,21,28,0.45));
+    opacity: 0; transition: opacity .4s ease;
+  }
+  #clear-banner.show { opacity: 1; }
+  #clear-banner .big { font-size: 52px; font-weight: 900; letter-spacing: 0.2em; text-shadow: 0 4px 30px rgba(85,214,245,0.65); }
+  #clear-banner .small { color: var(--cyan); font-weight: 700; letter-spacing: 0.12em; }
+
+  /* ---------- ステージ選択 ---------- */
+  #stage-modal {
+    position: fixed; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center;
+    background: rgba(17,21,28,0.62); padding: 18px;
+  }
+  .stage-card {
+    width: min(430px, 100%); max-height: min(86vh, 720px); overflow: auto;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 24px;
+    padding: 22px 20px 18px; box-shadow: 0 24px 60px rgba(0,0,0,0.55);
+  }
+  .stage-card h2 { margin: 0 0 4px; font-size: 21px; letter-spacing: 0.08em; }
+  .stage-card .sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; line-height: 1.65; }
+  .floor {
+    display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 12px;
+    width: 100%; text-align: left; margin-bottom: 8px; padding: 13px 14px;
+    background: rgba(255,255,255,0.05); color: var(--text);
+    border: 1px solid rgba(255,255,255,0.09); border-radius: 14px; font-size: 15px;
+  }
+  .floor .num { font-weight: 900; color: var(--cyan); font-size: 17px; }
+  .floor .desc { display: block; color: var(--muted); font-size: 12px; font-weight: 400; margin-top: 2px; }
+  .floor.playable { border-color: var(--line); background: rgba(85,214,245,0.10); }
+  .floor.playable:hover { background: rgba(85,214,245,0.18); }
+  .floor.locked { opacity: 0.45; cursor: default; }
+  .floor .badge { font-size: 11.5px; font-weight: 800; padding: 4px 9px; border-radius: 999px; }
+  .badge-go { background: var(--cyan); color: var(--ink); }
+  .badge-clear { background: rgba(155,225,93,0.18); color: #B9F08A; border: 1px solid rgba(155,225,93,0.5); }
+  .badge-lock { background: rgba(255,255,255,0.08); color: var(--muted); }
+  .stage-close { width: 100%; margin-top: 8px; }
+
+  /* ---------- スマホ操作 ---------- */
+  #joystick {
+    position: fixed; left: calc(22px + env(safe-area-inset-left));
+    bottom: calc(26px + env(safe-area-inset-bottom)); z-index: 22;
+    width: 124px; height: 124px; border-radius: 50%;
+    background: rgba(25,31,41,0.42); border: 1.5px solid rgba(85,214,245,0.4);
+    backdrop-filter: blur(4px); touch-action: none;
+  }
+  #joystick-knob {
+    position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; border-radius: 50%;
+    background: rgba(85,214,245,0.85); transform: translate(-50%, -50%);
+    box-shadow: 0 6px 18px rgba(0,0,0,0.4);
+  }
+  #jump-btn {
+    position: fixed; right: calc(26px + env(safe-area-inset-right));
+    bottom: calc(40px + env(safe-area-inset-bottom)); z-index: 22;
+    width: 82px; height: 82px; border-radius: 50%;
+    background: var(--cyan); color: var(--ink); font-size: 15px; font-weight: 900;
+    box-shadow: 0 10px 26px rgba(0,0,0,0.45); touch-action: none;
+  }
+  #controls-hint {
+    position: fixed; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom));
+    transform: translateX(-50%); z-index: 15; pointer-events: none;
+    color: rgba(255,255,255,0.72); font-size: 12px; text-shadow: 0 1px 6px rgba(0,0,0,0.7);
+    white-space: nowrap;
+  }
+  @media (max-width: 640px) {
+    #controls-hint { display: none; }
+    #players-chip { display: none; }
+    .title-card h1 { font-size: 34px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="game-canvas"></canvas>
+
+<!-- タイトル / 入室 -->
+<div id="title-screen">
+  <div class="title-card">
+    <h1>そら<span class="accent">塔</span></h1>
+    <p class="title-sub">みんなで塔を登る3Dマルチ（試作）<br>ロビーでステージを選んで、出発しよう。</p>
+    <label for="player-name">なまえ</label>
+    <input type="text" id="player-name" maxlength="12" placeholder="なまえを入力" autocomplete="off">
+    <div class="title-actions">
+      <button class="btn-primary" id="create-room-btn">部屋を作る（ソロでもOK）</button>
+      <div class="join-row">
+        <input type="text" id="join-code" maxlength="4" placeholder="コード" autocomplete="off">
+        <button class="btn-ghost" id="join-room-btn">参加する</button>
+      </div>
+    </div>
+    <div id="title-error"></div>
+    <p class="title-note">部屋コードを友達に伝えると、最大4人で一緒に遊べます。</p>
+  </div>
+</div>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div class="hud-top">
+    <div class="chip">
+      <span class="label">部屋コード（タップでコピー）</span>
+      <span id="room-code">----</span>
+    </div>
+    <div class="chip" id="location-chip">
+      <div id="location-name">ロビー</div>
+      <div id="crystal-line" class="hidden">◆◇◇</div>
+    </div>
+    <div class="chip" id="players-chip">
+      <span class="label">参加者</span>
+      <ul id="players-list"></ul>
+    </div>
+  </div>
+  <div class="hud-actions">
+    <button class="btn-primary" id="open-stage-btn">ステージ選択</button>
+    <button class="btn-ghost hidden" id="return-lobby-btn">ロビーへ戻る</button>
+  </div>
+  <div id="toast"></div>
+  <div id="clear-banner">
+    <div class="big">クリア！</div>
+    <div class="small" id="clear-detail">1F はじまりの階段</div>
+  </div>
+</div>
+
+<!-- ステージ選択 -->
+<div id="stage-modal" class="hidden">
+  <div class="stage-card">
+    <h2>塔の階層</h2>
+    <div class="sub" id="stage-modal-sub">登る階を選んでください。</div>
+    <div id="floor-list"></div>
+    <button class="btn-ghost stage-close" id="close-stage-btn">閉じる</button>
+  </div>
+</div>
+
+<div id="joystick" class="hidden"><div id="joystick-knob"></div></div>
+<button id="jump-btn" class="hidden">ジャンプ</button>
+<div id="controls-hint" class="hidden">WASD / 矢印キー：移動　Space：ジャンプ　ドラッグ：カメラ　Shift：ダッシュ</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+/* ============================================================
+ * データ定義（階層を増やすときはここへ追加する）
+ * ============================================================ */
+const STAGES = [
+  { id: 1,  name: 'はじまりの階段', desc: 'クリスタル3個を集めて扉を開こう', playable: true },
+  { id: 2,  name: '石像の広間',     desc: '準備中', playable: false },
+  { id: 3,  name: 'スイッチの間',   desc: '準備中', playable: false },
+  { id: 4,  name: '水路',           desc: '準備中', playable: false },
+  { id: 5,  name: '中ボス',         desc: '準備中', playable: false },
+  { id: 6,  name: '夕焼けのテラス', desc: '準備中', playable: false },
+  { id: 7,  name: '鍵の間',         desc: '準備中', playable: false },
+  { id: 8,  name: '動く足場',       desc: '準備中', playable: false },
+  { id: 9,  name: '星屑の回廊',     desc: '準備中', playable: false },
+  { id: 10, name: '雲海の守護者',   desc: 'ボス戦（準備中）', playable: false },
+];
+
+/* 1Fの足場データ: x,z中心 / w,d大きさ / top上面の高さ */
+const STAGE1_PLATFORMS = [
+  { x: 0,  z: 9,     w: 5, d: 3, top: 0.6 },
+  { x: -6, z: 6,     w: 4, d: 4, top: 1.2 },
+  { x: -6, z: 0,     w: 4, d: 4, top: 1.8 },
+  { x: 0,  z: -2,    w: 5, d: 3, top: 2.4 },
+  { x: 6,  z: -4,    w: 4, d: 4, top: 3.0 },
+  { x: 6,  z: -10,   w: 4, d: 4, top: 3.6 },
+  { x: 0,  z: -12.5, w: 7, d: 4, top: 4.2 },
+];
+const STAGE1_CRYSTALS = [
+  { x: -6,   y: 1.2 + 1.0, z: 6 },
+  { x: 6,    y: 3.0 + 1.0, z: -4 },
+  { x: -2.6, y: 4.2 + 1.0, z: -12.5 },
+];
+const STAGE1_DOOR = { x: 0, y: 4.2, z: -14.1 };
+const STAGE1_ENTRANCE = { x: 0, y: 0, z: 13.5 };
+const STAGE1_BOUNDS = { minX: -13.4, maxX: 13.4, minZ: -15.4, maxZ: 15.4 };
+const LOBBY_RADIUS = 16.5;
+
+const COLORS = {
+  cyan: 0x55d6f5, ink: 0x11151c, panel: 0x191f29, white: 0xffffff,
+};
+
+/* ============================================================
+ * 状態
+ * ============================================================ */
+const state = {
+  code: null,
+  playerId: null,
+  hostId: null,
+  scene: 'lobby',        // 'lobby' | 'stage'
+  stageId: null,
+  crystals: [],
+  doorOpen: false,
+  players: new Map(),    // id -> {id,name,color,x,y,z,ry,state,connected, mesh, target}
+  clearedLocal: new Set(JSON.parse(localStorage.getItem('tower-cleared') || '[]')),
+  joined: false,
+};
+const isHost = () => state.playerId && state.playerId === state.hostId;
+
+const local = {
+  pos: new THREE.Vector3(0, 0, 9),
+  vy: 0,
+  ry: Math.PI,
+  grounded: true,
+  moving: false,
+  animState: 'idle',
+  crystalCooldownUntil: 0,
+  clearSent: false,
+};
+
+/* ============================================================
+ * ネットワーク（POST送信 + SSE受信）
+ * ============================================================ */
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `エラー (${res.status})`);
+  return data;
+}
+const roomApi = (action, body) => api(`/api/rooms/${state.code}/${action}`, { playerId: state.playerId, ...body });
+
+let eventSource = null;
+function connectEvents() {
+  eventSource = new EventSource(`/api/rooms/${state.code}/events?playerId=${state.playerId}`);
+  eventSource.onmessage = (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch { return; }
+    if (msg.type === 'snapshot') applySnapshot(msg);
+    else if (msg.type === 'move') applyRemoteMove(msg);
+    else if (msg.type === 'crystal') {
+      state.crystals = msg.crystals;
+      state.doorOpen = msg.doorOpen;
+      updateCrystalVisuals();
+      toast(msg.doorOpen ? '扉が開いた！ ゴールへ向かおう' : `${msg.byName} がクリスタルを取った`);
+    } else if (msg.type === 'clear') {
+      state.clearedLocal.add(msg.stageId);
+      localStorage.setItem('tower-cleared', JSON.stringify([...state.clearedLocal]));
+      showClearBanner(msg.stageId);
+    } else if (msg.type === 'scene') {
+      toast(msg.scene === 'stage' ? `${msg.stageId}F へ出発！` : 'ロビーへ戻りました');
+    }
+  };
+  eventSource.onerror = () => { /* EventSourceが自動で再接続する */ };
+}
+
+function applySnapshot(snap) {
+  const prevScene = state.scene;
+  state.hostId = snap.hostId;
+  state.scene = snap.scene;
+  state.stageId = snap.stageId;
+  state.crystals = snap.crystals || [];
+  state.doorOpen = !!snap.doorOpen;
+  for (const id of snap.clearedStages || []) state.clearedLocal.add(id);
+
+  const seen = new Set();
+  for (const p of snap.players) {
+    seen.add(p.id);
+    let entry = state.players.get(p.id);
+    if (!entry) {
+      entry = { ...p, mesh: null, target: new THREE.Vector3(p.x, p.y, p.z), targetRy: p.ry };
+      state.players.set(p.id, entry);
+      if (p.id !== state.playerId) {
+        entry.mesh = createCharacter(p.color, p.name);
+        entry.mesh.position.set(p.x, p.y, p.z);
+        scene.add(entry.mesh);
+      }
+    } else {
+      Object.assign(entry, p);
+      if (p.id !== state.playerId) {
+        entry.target.set(p.x, p.y, p.z);
+        entry.targetRy = p.ry;
+      }
+    }
+  }
+  for (const [id, entry] of [...state.players]) {
+    if (!seen.has(id)) {
+      if (entry.mesh) scene.remove(entry.mesh);
+      state.players.delete(id);
+    }
+  }
+
+  if (prevScene !== state.scene) {
+    // シーン切替時はサーバーの出現位置へ自分のキャラを合わせる
+    const me = snap.players.find((p) => p.id === state.playerId);
+    if (me) { local.pos.set(me.x, me.y, me.z); local.ry = me.ry; local.vy = 0; }
+    local.clearSent = false;
+    applySceneVisibility();
+    closeStageModal();
+  }
+  updateCrystalVisuals();
+  updateHud();
+}
+
+function applyRemoteMove(msg) {
+  const entry = state.players.get(msg.playerId);
+  if (!entry || msg.playerId === state.playerId) return;
+  entry.target.set(msg.x, msg.y, msg.z);
+  entry.targetRy = msg.ry;
+  entry.state = msg.state;
+}
+
+let lastMoveSentAt = 0;
+let lastMovePayload = '';
+function sendMove(now, force = false) {
+  if (!state.joined) return;
+  const payload = JSON.stringify({
+    x: +local.pos.x.toFixed(2), y: +local.pos.y.toFixed(2), z: +local.pos.z.toFixed(2),
+    ry: +local.ry.toFixed(3), state: local.animState,
+  });
+  if (!force && payload === lastMovePayload && now - lastMoveSentAt < 1000) return;
+  if (now - lastMoveSentAt < 90) return; // 約11Hz
+  lastMoveSentAt = now;
+  lastMovePayload = payload;
+  roomApi('move', JSON.parse(payload)).catch(() => {});
+}
+
+/* ============================================================
+ * Three.js セットアップ
+ * ============================================================ */
+const canvas = document.getElementById('game-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x2a3d55, 42, 130);
+
+const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 400);
+
+function resize() {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+const hemi = new THREE.HemisphereLight(0xbfe9ff, 0x2c3a4a, 0.95);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffe3c2, 1.9);
+sun.position.set(26, 34, 14);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -34; sun.shadow.camera.right = 34;
+sun.shadow.camera.top = 34; sun.shadow.camera.bottom = -34;
+sun.shadow.camera.far = 110;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0x55d6f5, 0.35);
+fill.position.set(-20, 14, -24);
+scene.add(fill);
+
+/* グラデーション空（夕景〜水色） */
+function makeSky() {
+  const c = document.createElement('canvas');
+  c.width = 4; c.height = 512;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0.0, '#16283f');
+  grad.addColorStop(0.38, '#2e5d86');
+  grad.addColorStop(0.62, '#55d6f5');
+  grad.addColorStop(0.78, '#ffd9a8');
+  grad.addColorStop(1.0, '#ffab7a');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 4, 512);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(220, 24, 16),
+    new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false })
+  );
+  return sky;
+}
+const skyMesh = makeSky();
+scene.add(skyMesh);
+
+/* 星 */
+function makeStars() {
+  const count = 420;
+  const pos = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.random() * Math.PI * 0.42;
+    const r = 205;
+    pos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+    pos[i * 3 + 1] = r * Math.cos(phi) + 6;
+    pos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  return new THREE.Points(geo, new THREE.PointsMaterial({
+    color: 0xffffff, size: 1.5, sizeAttenuation: false, transparent: true, opacity: 0.85, fog: false,
+  }));
+}
+scene.add(makeStars());
+
+const mat = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.05, ...opts });
+const glowMat = (color, intensity = 1.6) => new THREE.MeshStandardMaterial({
+  color, emissive: color, emissiveIntensity: intensity, roughness: 0.3,
+});
+
+function box(w, h, d, material, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  m.position.set(x, y, z);
+  m.castShadow = true; m.receiveShadow = true;
+  return m;
+}
+
+/* ============================================================
+ * キャラクター（フード姿のローポリ風）
+ * ============================================================ */
+function makeNameSprite(name, colorCss) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  g.font = '700 34px "Hiragino Sans", "Noto Sans JP", sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  const w = Math.min(248, g.measureText(name).width + 34);
+  g.fillStyle = 'rgba(17,21,28,0.62)';
+  g.beginPath();
+  g.roundRect((256 - w) / 2, 8, w, 48, 24);
+  g.fill();
+  g.fillStyle = colorCss;
+  g.beginPath(); g.arc((256 - w) / 2 + 20, 32, 7, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#ffffff';
+  g.fillText(name, 256 / 2 + 8, 34);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+  sprite.scale.set(1.9, 0.475, 1);
+  sprite.position.y = 2.25;
+  return sprite;
+}
+
+function createCharacter(colorCss, name) {
+  const color = new THREE.Color(colorCss);
+  const group = new THREE.Group();
+  const body = new THREE.Group();
+  group.add(body);
+
+  // 体（ローブ風カプセル）
+  const robe = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.34, 0.52, 6, 14),
+    mat(color.getHex(), { roughness: 0.7 })
+  );
+  robe.position.y = 0.72;
+  robe.castShadow = true;
+  body.add(robe);
+  // 裾の白い帯
+  const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.42, 0.16, 14), mat(0xffffff));
+  hem.position.y = 0.28; hem.castShadow = true;
+  body.add(hem);
+  // 顔
+  const face = new THREE.Mesh(new THREE.SphereGeometry(0.27, 18, 14), mat(0xffe3cf, { roughness: 0.6 }));
+  face.position.set(0, 1.42, 0.05);
+  face.castShadow = true;
+  body.add(face);
+  // 目
+  const eyeMat = mat(0x22262e, { roughness: 0.4 });
+  for (const sx of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8), eyeMat);
+    eye.position.set(sx * 0.1, 1.46, 0.3);
+    body.add(eye);
+    const cheek = new THREE.Mesh(
+      new THREE.SphereGeometry(0.05, 8, 8),
+      new THREE.MeshStandardMaterial({ color: 0xffb3c2, roughness: 1, transparent: true, opacity: 0.8 })
+    );
+    cheek.scale.set(1, 0.6, 0.4);
+    cheek.position.set(sx * 0.18, 1.36, 0.27);
+    body.add(cheek);
+  }
+  // フード（球を少し後ろへ＋とんがり）
+  const hood = new THREE.Mesh(
+    new THREE.SphereGeometry(0.36, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.72),
+    mat(color.getHex(), { roughness: 0.75, side: THREE.DoubleSide })
+  );
+  hood.position.set(0, 1.5, -0.04);
+  hood.rotation.x = -0.32;
+  hood.castShadow = true;
+  body.add(hood);
+  const hoodTip = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.5, 10), mat(color.getHex()));
+  hoodTip.position.set(0, 1.86, -0.22);
+  hoodTip.rotation.x = -0.7;
+  hoodTip.castShadow = true;
+  body.add(hoodTip);
+  // 猫耳っぽい小さな耳
+  for (const sx of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.22, 8), mat(color.getHex()));
+    ear.position.set(sx * 0.2, 1.82, -0.02);
+    ear.rotation.z = sx * -0.25;
+    ear.castShadow = true;
+    body.add(ear);
+  }
+  // マフラー
+  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.09, 10, 20), mat(0xffffff, { roughness: 0.9 }));
+  scarf.position.y = 1.22;
+  scarf.rotation.x = Math.PI / 2;
+  scarf.castShadow = true;
+  body.add(scarf);
+  const scarfTail = box(0.16, 0.42, 0.05, mat(0xffffff), 0.16, 0.98, -0.3);
+  scarfTail.rotation.x = 0.25;
+  body.add(scarfTail);
+  // 杖（右手側）＋先端クリスタル
+  const staff = new THREE.Group();
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 1.5, 8), mat(0x8a6a4a));
+  rod.castShadow = true;
+  staff.add(rod);
+  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.14), glowMat(0x55d6f5, 1.8));
+  gem.position.y = 0.88;
+  staff.add(gem);
+  staff.position.set(0.48, 0.95, 0.08);
+  staff.rotation.z = -0.12;
+  body.add(staff);
+  // 足
+  for (const sx of [-1, 1]) {
+    const foot = box(0.16, 0.1, 0.26, mat(0x3a4356), sx * 0.15, 0.05, 0.05);
+    body.add(foot);
+  }
+
+  if (name) group.add(makeNameSprite(name, colorCss));
+  group.userData.body = body;
+  group.userData.staff = staff;
+  group.userData.gem = gem;
+  return group;
+}
+
+/* 自分のキャラ（入室後に色・名前で作り直す） */
+let localMesh = createCharacter('#55D6F5', null);
+scene.add(localMesh);
+function rebuildLocalMesh(colorCss, name) {
+  scene.remove(localMesh);
+  localMesh = createCharacter(colorCss, name);
+  scene.add(localMesh);
+}
+
+/* ============================================================
+ * ロビー（塔の麓の広場）
+ * ============================================================ */
+const lobbyGroup = new THREE.Group();
+scene.add(lobbyGroup);
+const lobbyColliders = []; // {x,z,r}
+
+function buildLobby() {
+  // 地面（円形広場＋外側の草原）
+  const plaza = new THREE.Mesh(
+    new THREE.CircleGeometry(18, 48),
+    mat(0x8fa3b8, { roughness: 0.95 })
+  );
+  plaza.rotation.x = -Math.PI / 2;
+  plaza.receiveShadow = true;
+  lobbyGroup.add(plaza);
+  const grass = new THREE.Mesh(new THREE.CircleGeometry(90, 40), mat(0x4d7a68, { roughness: 1 }));
+  grass.rotation.x = -Math.PI / 2;
+  grass.position.y = -0.06;
+  grass.receiveShadow = true;
+  lobbyGroup.add(grass);
+  // 広場の輪模様
+  for (const [r, tube, color] of [[6, 0.09, 0x55d6f5], [11, 0.07, 0xffffff], [16.8, 0.14, 0x55d6f5]]) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 8, 72), glowMat(color, 0.55));
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.03;
+    lobbyGroup.add(ring);
+  }
+  // 塔への道
+  const pathMesh = box(4.4, 0.06, 15, mat(0xb9c8d8), 0, 0.03, -8);
+  pathMesh.castShadow = false;
+  lobbyGroup.add(pathMesh);
+
+  // ---- 塔 ----
+  const tower = new THREE.Group();
+  tower.position.set(0, 0, -31);
+  const towerBody = new THREE.Mesh(
+    new THREE.CylinderGeometry(8.2, 10.5, 58, 18),
+    mat(0xdfe9f2, { roughness: 0.8 })
+  );
+  towerBody.position.y = 29;
+  towerBody.castShadow = true; towerBody.receiveShadow = true;
+  tower.add(towerBody);
+  // 塔の帯（階層の区切り）
+  for (let i = 1; i <= 5; i++) {
+    const band = new THREE.Mesh(
+      new THREE.TorusGeometry(10.5 - i * 0.42, 0.32, 8, 36),
+      mat(0x55d6f5, { roughness: 0.5 })
+    );
+    band.rotation.x = Math.PI / 2;
+    band.position.y = i * 10.5;
+    tower.add(band);
+  }
+  // 屋根
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(10.2, 11, 18), mat(0x2b4a6b, { roughness: 0.7 }));
+  roof.position.y = 63.5;
+  roof.castShadow = true;
+  tower.add(roof);
+  const spireGem = new THREE.Mesh(new THREE.OctahedronGeometry(1.5), glowMat(0x55d6f5, 2.2));
+  spireGem.position.y = 71;
+  tower.add(spireGem);
+  tower.userData.spireGem = spireGem;
+  // 窓（発光）
+  const winMat = glowMat(0xffd9a8, 1.5);
+  for (let floor = 0; floor < 9; floor++) {
+    const y = 6 + floor * 5.6;
+    const radius = 10.5 - (y / 58) * 2.3;
+    const n = 7;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + floor * 0.45;
+      // 正面（広場側）の下層はゲートと被るので空ける
+      if (floor < 2 && Math.abs(Math.sin(a)) < 0.35 && Math.cos(a) > 0) continue;
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.5), winMat);
+      win.position.set(Math.sin(a) * (radius + 0.06), y, Math.cos(a) * (radius + 0.06));
+      win.lookAt(Math.sin(a) * 40, y, Math.cos(a) * 40);
+      tower.add(win);
+    }
+  }
+  lobbyGroup.add(tower);
+  lobbyGroup.userData.tower = tower;
+
+  // ---- 入口ゲート ----
+  const gate = new THREE.Group();
+  gate.position.set(0, 0, -18.5);
+  const pillarMat = mat(0xe8f1f8);
+  for (const sx of [-1, 1]) {
+    const pillar = box(1.1, 6.4, 1.1, pillarMat, sx * 2.6, 3.2, 0);
+    gate.add(pillar);
+    const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.55), glowMat(0x55d6f5, 1.7));
+    cap.position.set(sx * 2.6, 6.9, 0);
+    gate.add(cap);
+  }
+  const arch = box(6.6, 1.0, 1.2, pillarMat, 0, 6.2, 0);
+  gate.add(arch);
+  const archGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.7), glowMat(0x55d6f5, 2.0));
+  archGem.position.set(0, 6.2, 0.75);
+  gate.add(archGem);
+  // 光の扉
+  const doorGlow = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.1, 5.6),
+    new THREE.MeshBasicMaterial({ color: 0x9feaff, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+  );
+  doorGlow.position.set(0, 2.8, 0);
+  gate.add(doorGlow);
+  gate.userData.doorGlow = doorGlow;
+  // 階段
+  for (let i = 0; i < 3; i++) {
+    gate.add(box(6.4 - i * 0.8, 0.22, 1.1, mat(0xb9c8d8), 0, 0.11 + i * 0.22, 2.2 - i * 0.9));
+  }
+  lobbyGroup.add(gate);
+  lobbyGroup.userData.gate = gate;
+  lobbyColliders.push({ x: -2.6, z: -18.5, r: 1.0 }, { x: 2.6, z: -18.5, r: 1.0 });
+
+  // ---- 木・結晶・街灯 ----
+  const trunkMat = mat(0x7a5a40);
+  const leafMats = [mat(0x5da98a), mat(0x7fc4a5), mat(0xf2b8c6)];
+  const treeSpots = [
+    [-11, -6], [11.5, -7], [-13, 3], [13, 4], [-8, 11], [8.5, 11.5],
+    [-14.5, -11], [14.5, -12], [0, 15.5], [-5.5, -13.5], [5.5, -13.5],
+  ];
+  treeSpots.forEach(([x, z], i) => {
+    const tree = new THREE.Group();
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 1.7, 8), trunkMat);
+    trunk.position.y = 0.85; trunk.castShadow = true;
+    tree.add(trunk);
+    const leafMat = leafMats[i % leafMats.length];
+    const blobs = [[0, 2.6, 0, 1.35], [-0.8, 2.1, 0.3, 0.9], [0.8, 2.2, -0.2, 0.95]];
+    for (const [bx, by, bz, br] of blobs) {
+      const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(br, 1), leafMat);
+      blob.position.set(bx, by, bz);
+      blob.castShadow = true;
+      tree.add(blob);
+    }
+    tree.position.set(x, 0, z);
+    tree.scale.setScalar(0.9 + (i % 4) * 0.14);
+    lobbyGroup.add(tree);
+    lobbyColliders.push({ x, z, r: 0.75 });
+  });
+
+  const crystalSpots = [[-7, -3], [7.2, -2], [-10, 8], [10, 8.5], [-3.8, -15], [3.8, -15]];
+  lobbyGroup.userData.crystals = [];
+  for (const [x, z] of crystalSpots) {
+    const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.55), glowMat(0x55d6f5, 1.5));
+    c.scale.y = 1.9;
+    c.position.set(x, 0.95, z);
+    c.castShadow = true;
+    lobbyGroup.add(c);
+    lobbyGroup.userData.crystals.push(c);
+    const light = new THREE.PointLight(0x55d6f5, 5, 7);
+    light.position.set(x, 1.3, z);
+    lobbyGroup.add(light);
+  }
+
+  for (const [x, z] of [[-3.4, -6], [3.4, -6], [-3.4, 4], [3.4, 4]]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.6, 8), mat(0x3a4356));
+    post.position.set(x, 1.3, z); post.castShadow = true;
+    lobbyGroup.add(post);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), glowMat(0xffd9a8, 2.0));
+    lamp.position.set(x, 2.75, z);
+    lobbyGroup.add(lamp);
+    const light = new THREE.PointLight(0xffc98a, 6, 9);
+    light.position.set(x, 2.8, z);
+    lobbyGroup.add(light);
+    lobbyColliders.push({ x, z, r: 0.4 });
+  }
+
+  // 遠くの山と浮島
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + 0.4;
+    if (Math.abs(Math.sin(a)) < 0.3 && Math.cos(a) < 0) continue; // 塔の後ろは空ける
+    const mountain = new THREE.Mesh(
+      new THREE.ConeGeometry(16 + (i % 3) * 6, 17 + (i % 4) * 5, 6),
+      mat(0x51708c, { roughness: 1, flatShading: true })
+    );
+    mountain.position.set(Math.sin(a) * 88, 4, Math.cos(a) * 88);
+    lobbyGroup.add(mountain);
+    const snow = new THREE.Mesh(new THREE.ConeGeometry(5.5, 6, 6), mat(0xffffff, { flatShading: true }));
+    snow.position.copy(mountain.position);
+    snow.position.y = mountain.position.y + 8.5 + (i % 4) * 2.5;
+    lobbyGroup.add(snow);
+  }
+  lobbyGroup.userData.islands = [];
+  for (const [x, y, z, s] of [[-34, 17, -48, 1], [38, 23, -40, 1.3], [-46, 26, -6, 0.9], [44, 15, 12, 0.8]]) {
+    const island = new THREE.Group();
+    const rock = new THREE.Mesh(new THREE.ConeGeometry(4.4, 6, 7), mat(0x6b7f96, { flatShading: true }));
+    rock.rotation.x = Math.PI;
+    island.add(rock);
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.0, 0.8, 7), mat(0x5da98a));
+    top.position.y = 3.1;
+    island.add(top);
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.9), glowMat(0x55d6f5, 1.6));
+    gem.scale.y = 1.8;
+    gem.position.y = 5.0;
+    island.add(gem);
+    island.position.set(x, y, z);
+    island.scale.setScalar(s);
+    island.userData.baseY = y;
+    lobbyGroup.add(island);
+    lobbyGroup.userData.islands.push(island);
+  }
+}
+buildLobby();
+
+/* ============================================================
+ * 1Fステージ（塔内）
+ * ============================================================ */
+const stageGroup = new THREE.Group();
+stageGroup.visible = false;
+scene.add(stageGroup);
+let stageCrystalMeshes = [];
+let stageDoorMesh = null;
+let stageDoorGlow = null;
+
+function buildStage1() {
+  const wallMat = mat(0x46566e, { roughness: 0.95 });
+  const trimMat = mat(0x55d6f5, { roughness: 0.5 });
+  const floorMat = mat(0x9db2c8, { roughness: 0.9 });
+  const platMat = mat(0xd7e5f2, { roughness: 0.8 });
+  const platSideMat = mat(0x8fa8c2, { roughness: 0.9 });
+
+  // 入口フロア（南側）
+  const entrance = box(28, 0.5, 5.6, floorMat, 0, -0.25, 13.2);
+  entrance.castShadow = false;
+  stageGroup.add(entrance);
+  // 谷底（落ちると入口へ戻る場所の見た目）
+  const abyss = new THREE.Mesh(
+    new THREE.PlaneGeometry(28, 27),
+    new THREE.MeshBasicMaterial({ color: 0x0d2233 })
+  );
+  abyss.rotation.x = -Math.PI / 2;
+  abyss.position.set(0, -7, -2.5);
+  stageGroup.add(abyss);
+  const abyssGlow = new THREE.Mesh(
+    new THREE.PlaneGeometry(28, 27),
+    new THREE.MeshBasicMaterial({ color: 0x55d6f5, transparent: true, opacity: 0.13 })
+  );
+  abyssGlow.rotation.x = -Math.PI / 2;
+  abyssGlow.position.set(0, -6.4, -2.5);
+  stageGroup.add(abyssGlow);
+
+  // 壁（四方）＋水色トリム
+  const wallH = 13;
+  const walls = [
+    [0, -16.4, 29.6, 0.8], [0, 16.4, 29.6, 0.8],
+  ];
+  for (const [x, z, w, d] of walls) {
+    const wall = box(w, wallH, d, wallMat, x, wallH / 2 - 0.5, z);
+    wall.castShadow = false;
+    stageGroup.add(wall);
+  }
+  for (const sx of [-1, 1]) {
+    const wall = box(0.8, wallH, 33.6, wallMat, sx * 14.4, wallH / 2 - 0.5, 0);
+    wall.castShadow = false;
+    stageGroup.add(wall);
+  }
+  for (const y of [3.2, 7.4]) {
+    const trimN = box(28.8, 0.22, 0.15, trimMat, 0, y, -15.95);
+    const trimS = box(28.8, 0.22, 0.15, trimMat, 0, y, 15.95);
+    trimN.castShadow = trimS.castShadow = false;
+    stageGroup.add(trimN, trimS);
+  }
+  // 柱
+  for (const [x, z] of [[-12.6, -14], [12.6, -14], [-12.6, 0], [12.6, 0], [-12.6, 14], [12.6, 14]]) {
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.68, wallH, 10), mat(0xc9d9ea));
+    pillar.position.set(x, wallH / 2 - 0.5, z);
+    pillar.castShadow = true; pillar.receiveShadow = true;
+    stageGroup.add(pillar);
+    const cap = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.1, 8, 18), trimMat);
+    cap.rotation.x = Math.PI / 2;
+    cap.position.set(x, 5.4, z);
+    stageGroup.add(cap);
+  }
+  // 窓（夕景の光）
+  const winMat = glowMat(0xffd9a8, 1.35);
+  for (const x of [-9, -4.5, 4.5, 9]) {
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 4.6), winMat);
+    win.position.set(x, 8.6, -15.97);
+    stageGroup.add(win);
+  }
+  for (const sx of [-1, 1]) {
+    for (const z of [-9, 0, 9]) {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 4.6), winMat);
+      win.position.set(sx * 13.97, 8.6, z);
+      win.rotation.y = sx * -Math.PI / 2;
+      stageGroup.add(win);
+    }
+  }
+
+  // 足場（データ駆動）
+  for (const p of STAGE1_PLATFORMS) {
+    const slab = box(p.w, 0.42, p.d, platMat, p.x, p.top - 0.21, p.z);
+    stageGroup.add(slab);
+    const edge = box(p.w + 0.12, 0.1, p.d + 0.12, trimMat, p.x, p.top - 0.46, p.z);
+    edge.castShadow = false;
+    stageGroup.add(edge);
+    // 支柱（谷へ伸びる）
+    const legH = p.top + 6.6;
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.55, legH, 8), platSideMat);
+    leg.position.set(p.x, p.top - 0.42 - legH / 2, p.z);
+    stageGroup.add(leg);
+  }
+
+  // クリスタル
+  stageCrystalMeshes = STAGE1_CRYSTALS.map((c, i) => {
+    const group = new THREE.Group();
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.42), glowMat(0x55d6f5, 2.1));
+    gem.scale.y = 1.8;
+    gem.castShadow = true;
+    group.add(gem);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.045, 8, 28), glowMat(0xffffff, 1.1));
+    ring.rotation.x = Math.PI / 2.4;
+    group.add(ring);
+    const light = new THREE.PointLight(0x55d6f5, 7, 8);
+    group.add(light);
+    group.position.set(c.x, c.y, c.z);
+    group.userData.baseY = c.y;
+    group.userData.index = i;
+    stageGroup.add(group);
+    return group;
+  });
+
+  // ゴール扉（最上段の奥）
+  const doorGroup = new THREE.Group();
+  doorGroup.position.set(STAGE1_DOOR.x, STAGE1_DOOR.y, STAGE1_DOOR.z);
+  for (const sx of [-1, 1]) {
+    doorGroup.add(box(0.5, 3.6, 0.5, mat(0xe8f1f8), sx * 1.45, 1.8, 0));
+    const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.34), glowMat(0x55d6f5, 1.8));
+    cap.position.set(sx * 1.45, 3.85, 0);
+    doorGroup.add(cap);
+  }
+  doorGroup.add(box(3.6, 0.55, 0.55, mat(0xe8f1f8), 0, 3.65, 0));
+  stageDoorMesh = box(2.5, 3.4, 0.22, mat(0x2b4a6b, { roughness: 0.55 }), 0, 1.7, 0);
+  doorGroup.add(stageDoorMesh);
+  const doorGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.4), glowMat(0x55d6f5, 1.9));
+  doorGem.scale.y = 1.7;
+  doorGem.position.set(0, 2.5, 0.25);
+  doorGroup.add(doorGem);
+  stageDoorGlow = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.5, 3.4),
+    new THREE.MeshBasicMaterial({ color: 0x9feaff, transparent: true, opacity: 0, side: THREE.DoubleSide })
+  );
+  stageDoorGlow.position.set(0, 1.7, -0.05);
+  doorGroup.add(stageDoorGlow);
+  stageGroup.add(doorGroup);
+
+  // 入口の目印
+  const startRing = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.07, 8, 40), glowMat(0x55d6f5, 1.0));
+  startRing.rotation.x = Math.PI / 2;
+  startRing.position.set(STAGE1_ENTRANCE.x, 0.05, STAGE1_ENTRANCE.z);
+  stageGroup.add(startRing);
+  stageGroup.userData.startRing = startRing;
+
+  // 室内照明
+  const stageLight = new THREE.PointLight(0xbfe9ff, 260, 60, 1.6);
+  stageLight.position.set(0, 10.5, 0);
+  stageGroup.add(stageLight);
+  const warmLight = new THREE.PointLight(0xffc98a, 90, 34, 1.7);
+  warmLight.position.set(0, 6, -12);
+  stageGroup.add(warmLight);
+}
+buildStage1();
+
+function updateCrystalVisuals() {
+  stageCrystalMeshes.forEach((mesh, i) => {
+    mesh.visible = state.scene === 'stage' && !state.crystals[i];
+  });
+  if (stageDoorMesh) {
+    stageDoorMesh.visible = !state.doorOpen;
+    stageDoorGlow.material.opacity = state.doorOpen ? 0.6 : 0;
+  }
+  const line = document.getElementById('crystal-line');
+  if (state.scene === 'stage') {
+    line.classList.remove('hidden');
+    const got = state.crystals.filter(Boolean).length;
+    line.textContent = '◆'.repeat(got) + '◇'.repeat(Math.max(0, 3 - got))
+      + (state.doorOpen ? ' 扉が開いた！' : ` クリスタル ${got}/3`);
+  } else {
+    line.classList.add('hidden');
+  }
+}
+
+function applySceneVisibility() {
+  const inStage = state.scene === 'stage';
+  lobbyGroup.visible = !inStage;
+  stageGroup.visible = inStage;
+  skyMesh.visible = !inStage;
+  scene.fog.color.set(inStage ? 0x1b2739 : 0x2a3d55);
+  scene.fog.near = inStage ? 30 : 42;
+  scene.fog.far = inStage ? 85 : 130;
+  sun.intensity = inStage ? 0.85 : 1.9;
+  updateCrystalVisuals();
+}
+
+/* ============================================================
+ * 入力（キーボード / 仮想ジョイスティック / カメラドラッグ）
+ * ============================================================ */
+const keys = new Set();
+const joy = { x: 0, y: 0, active: false };
+let jumpQueued = false;
+let camYaw = 0;
+let camPitch = 0.34;
+let camDist = 8.6;
+
+window.addEventListener('keydown', (e) => {
+  if (e.target && e.target.tagName === 'INPUT') return;
+  keys.add(e.code);
+  if (e.code === 'Space') { jumpQueued = true; e.preventDefault(); }
+});
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+const joystickEl = document.getElementById('joystick');
+const knobEl = document.getElementById('joystick-knob');
+function updateJoystick(e) {
+  const rect = joystickEl.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  let dx = e.clientX - cx;
+  let dy = e.clientY - cy;
+  const len = Math.hypot(dx, dy);
+  const max = rect.width / 2 - 8;
+  if (len > max) { dx = (dx / len) * max; dy = (dy / len) * max; }
+  joy.x = dx / max;
+  joy.y = dy / max;
+  knobEl.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+}
+joystickEl.addEventListener('pointerdown', (e) => {
+  joy.active = true;
+  joystickEl.setPointerCapture(e.pointerId);
+  updateJoystick(e);
+  e.preventDefault();
+});
+joystickEl.addEventListener('pointermove', (e) => { if (joy.active) updateJoystick(e); });
+const endJoystick = () => {
+  joy.active = false; joy.x = 0; joy.y = 0;
+  knobEl.style.transform = 'translate(-50%, -50%)';
+};
+joystickEl.addEventListener('pointerup', endJoystick);
+joystickEl.addEventListener('pointercancel', endJoystick);
+
+document.getElementById('jump-btn').addEventListener('pointerdown', (e) => {
+  jumpQueued = true;
+  e.preventDefault();
+});
+
+/* カメラドラッグ（キャンバス上） */
+let camDrag = null;
+canvas.addEventListener('pointerdown', (e) => {
+  camDrag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!camDrag || e.pointerId !== camDrag.id) return;
+  camYaw -= (e.clientX - camDrag.x) * 0.0052;
+  camPitch += (e.clientY - camDrag.y) * 0.0042;
+  camPitch = Math.min(1.15, Math.max(0.02, camPitch));
+  camDrag.x = e.clientX; camDrag.y = e.clientY;
+});
+const endCamDrag = (e) => { if (camDrag && e.pointerId === camDrag.id) camDrag = null; };
+canvas.addEventListener('pointerup', endCamDrag);
+canvas.addEventListener('pointercancel', endCamDrag);
+canvas.addEventListener('wheel', (e) => {
+  camDist = Math.min(13, Math.max(4.5, camDist + e.deltaY * 0.01));
+}, { passive: true });
+
+/* ============================================================
+ * 移動・当たり判定
+ * ============================================================ */
+function stageSupportHeight(x, z, feetY) {
+  let support = -Infinity;
+  if (z >= 10.4) support = 0; // 入口フロア
+  for (const p of STAGE1_PLATFORMS) {
+    if (Math.abs(x - p.x) <= p.w / 2 + 0.22 && Math.abs(z - p.z) <= p.d / 2 + 0.22) {
+      if (p.top <= feetY + 0.65 && p.top > support) support = p.top;
+    }
+  }
+  return support;
+}
+
+function resolveStageSideCollision() {
+  for (const p of STAGE1_PLATFORMS) {
+    const dx = local.pos.x - p.x;
+    const dz = local.pos.z - p.z;
+    const overlapX = p.w / 2 + 0.3 - Math.abs(dx);
+    const overlapZ = p.d / 2 + 0.3 - Math.abs(dz);
+    if (overlapX <= 0 || overlapZ <= 0) continue;
+    // 足場の側面に体が当たる高さのときだけ押し出す（上へ登れる段差は接地処理が吸収）
+    if (local.pos.y >= p.top - 0.55) continue;
+    if (local.pos.y + 1.45 <= p.top - 0.42) continue;
+    if (overlapX < overlapZ) local.pos.x = p.x + Math.sign(dx || 1) * (p.w / 2 + 0.3);
+    else local.pos.z = p.z + Math.sign(dz || 1) * (p.d / 2 + 0.3);
+  }
+}
+
+function updateLocalPlayer(dt, now) {
+  // 入力ベクトル（カメラ基準）
+  let ix = 0, iz = 0;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) iz -= 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) iz += 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
+  ix += joy.x;
+  iz += joy.y;
+  const inputLen = Math.hypot(ix, iz);
+  if (inputLen > 1) { ix /= inputLen; iz /= inputLen; }
+
+  const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw); // 前
+  const rx = -fz, rz = fx;                              // 右
+  const moveX = rx * ix - fx * iz;
+  const moveZ = rz * ix - fz * iz;
+  const dash = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  const speed = (dash ? 8.6 : 6.0) * Math.min(1, inputLen);
+  local.moving = inputLen > 0.12;
+
+  if (local.moving) {
+    local.pos.x += moveX * speed * dt;
+    local.pos.z += moveZ * speed * dt;
+    const targetRy = Math.atan2(moveX, moveZ);
+    let diff = targetRy - local.ry;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    local.ry += diff * Math.min(1, dt * 14);
+  }
+
+  if (jumpQueued) {
+    jumpQueued = false;
+    if (local.grounded) {
+      local.vy = 8.7;
+      local.grounded = false;
+    }
+  }
+
+  if (state.scene === 'lobby') {
+    const d = Math.hypot(local.pos.x, local.pos.z);
+    if (d > LOBBY_RADIUS) {
+      local.pos.x *= LOBBY_RADIUS / d;
+      local.pos.z *= LOBBY_RADIUS / d;
+    }
+    for (const c of lobbyColliders) {
+      const dx = local.pos.x - c.x;
+      const dz = local.pos.z - c.z;
+      const dist = Math.hypot(dx, dz);
+      const minDist = c.r + 0.34;
+      if (dist > 0.001 && dist < minDist) {
+        local.pos.x = c.x + (dx / dist) * minDist;
+        local.pos.z = c.z + (dz / dist) * minDist;
+      }
+    }
+    if (!local.grounded) {
+      local.vy -= 23 * dt;
+      local.pos.y += local.vy * dt;
+      if (local.pos.y <= 0) { local.pos.y = 0; local.vy = 0; local.grounded = true; }
+    } else {
+      local.pos.y = 0;
+    }
+  } else {
+    local.pos.x = Math.min(STAGE1_BOUNDS.maxX, Math.max(STAGE1_BOUNDS.minX, local.pos.x));
+    local.pos.z = Math.min(STAGE1_BOUNDS.maxZ, Math.max(STAGE1_BOUNDS.minZ, local.pos.z));
+    const prevY = local.pos.y;
+    if (local.grounded) {
+      const support = stageSupportHeight(local.pos.x, local.pos.z, local.pos.y);
+      if (support === -Infinity || local.pos.y - support > 0.8) {
+        local.grounded = false;
+        local.vy = 0;
+      } else {
+        local.pos.y = support;
+      }
+    }
+    if (!local.grounded) {
+      local.vy -= 23 * dt;
+      local.pos.y += local.vy * dt;
+      const support = stageSupportHeight(local.pos.x, local.pos.z, Math.max(prevY, local.pos.y));
+      if (local.vy <= 0 && support !== -Infinity && prevY >= support - 0.02 && local.pos.y <= support) {
+        local.pos.y = support;
+        local.vy = 0;
+        local.grounded = true;
+      }
+      if (local.pos.y < -4.5) {
+        // 谷へ落ちたら入口へ（塔の一番下までは戻らない）
+        local.pos.set(STAGE1_ENTRANCE.x, STAGE1_ENTRANCE.y, STAGE1_ENTRANCE.z);
+        local.vy = 0;
+        local.grounded = true;
+        toast('落ちちゃった…入口から再挑戦！');
+        sendMove(now, true);
+      }
+    }
+    resolveStageSideCollision();
+
+    // クリスタル取得
+    if (now > local.crystalCooldownUntil) {
+      STAGE1_CRYSTALS.forEach((c, i) => {
+        if (state.crystals[i]) return;
+        const dist = Math.hypot(local.pos.x - c.x, local.pos.y + 0.9 - c.y, local.pos.z - c.z);
+        if (dist < 1.3) {
+          local.crystalCooldownUntil = now + 900;
+          roomApi('crystal', { index: i }).catch(() => {});
+        }
+      });
+    }
+    // ゴール扉
+    if (state.doorOpen && !local.clearSent) {
+      const dist = Math.hypot(local.pos.x - STAGE1_DOOR.x, local.pos.z - STAGE1_DOOR.z);
+      if (dist < 1.7 && Math.abs(local.pos.y - STAGE1_DOOR.y) < 2.2) {
+        local.clearSent = true;
+        roomApi('clear', {}).catch(() => { local.clearSent = false; });
+      }
+    }
+  }
+
+  local.animState = !local.grounded ? 'jump' : (local.moving ? 'run' : 'idle');
+  localMesh.position.copy(local.pos);
+  localMesh.rotation.y = local.ry;
+  sendMove(now);
+}
+
+/* ============================================================
+ * UI
+ * ============================================================ */
+const $ = (id) => document.getElementById(id);
+let toastTimer = null;
+function toast(text) {
+  const el = $('toast');
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+let clearTimer = null;
+function showClearBanner(stageId) {
+  const stage = STAGES.find((s) => s.id === stageId);
+  $('clear-detail').textContent = stage ? `${stage.id}F ${stage.name}` : '';
+  $('clear-banner').classList.add('show');
+  clearTimeout(clearTimer);
+  clearTimer = setTimeout(() => $('clear-banner').classList.remove('show'), 3400);
+}
+
+let localMeshKey = '';
+function updateHud() {
+  $('room-code').textContent = state.code || '----';
+  const stage = STAGES.find((s) => s.id === state.stageId);
+  $('location-name').textContent = state.scene === 'stage' && stage
+    ? `${stage.id}F ${stage.name}` : 'ロビー';
+  const list = $('players-list');
+  list.innerHTML = '';
+  for (const p of state.players.values()) {
+    const li = document.createElement('li');
+    if (!p.connected) li.className = 'offline';
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    dot.style.background = p.color;
+    li.appendChild(dot);
+    li.appendChild(document.createTextNode(p.name + (p.id === state.playerId ? '（あなた）' : '')));
+    if (p.id === state.hostId) {
+      const mark = document.createElement('span');
+      mark.className = 'host-mark';
+      mark.textContent = 'HOST';
+      li.appendChild(mark);
+    }
+    list.appendChild(li);
+  }
+  $('open-stage-btn').classList.toggle('hidden', state.scene !== 'lobby');
+  $('return-lobby-btn').classList.toggle('hidden', !(state.scene === 'stage' && isHost()));
+
+  const me = state.players.get(state.playerId);
+  if (me) {
+    const key = `${me.color}|${me.name}`;
+    if (key !== localMeshKey) {
+      localMeshKey = key;
+      rebuildLocalMesh(me.color, me.name);
+    }
+  }
+  updateCrystalVisuals();
+}
+
+/* ステージ選択 */
+function renderStageModal() {
+  const host = isHost();
+  $('stage-modal-sub').textContent = host
+    ? '登る階を選ぶと、全員でその階へ移動します。'
+    : 'ホストが階を選んでいます。選ばれると全員で移動します。';
+  const list = $('floor-list');
+  list.innerHTML = '';
+  for (const stage of [...STAGES].reverse()) {
+    const btn = document.createElement('button');
+    const cleared = state.clearedLocal.has(stage.id);
+    btn.className = 'floor' + (stage.playable ? ' playable' : ' locked');
+    const badge = !stage.playable
+      ? '<span class="badge badge-lock">ロック</span>'
+      : cleared
+        ? '<span class="badge badge-clear">クリア済み</span>'
+        : (host ? '<span class="badge badge-go">出発</span>' : '<span class="badge badge-lock">ホスト待ち</span>');
+    btn.innerHTML = `<span class="num">${stage.id}F</span>`
+      + `<span>${stage.name}<span class="desc">${stage.desc}</span></span>${badge}`;
+    if (stage.playable && host) {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          await roomApi('start', { stageId: stage.id });
+          closeStageModal();
+        } catch (err) {
+          toast(err.message);
+          btn.disabled = false;
+        }
+      });
+    }
+    list.appendChild(btn);
+  }
+}
+function openStageModal() {
+  renderStageModal();
+  $('stage-modal').classList.remove('hidden');
+}
+function closeStageModal() {
+  $('stage-modal').classList.add('hidden');
+}
+$('open-stage-btn').addEventListener('click', openStageModal);
+$('close-stage-btn').addEventListener('click', closeStageModal);
+$('stage-modal').addEventListener('click', (e) => {
+  if (e.target === $('stage-modal')) closeStageModal();
+});
+$('return-lobby-btn').addEventListener('click', async () => {
+  try { await roomApi('return', {}); } catch (err) { toast(err.message); }
+});
+$('room-code').parentElement.addEventListener('click', async () => {
+  if (!state.code) return;
+  try {
+    await navigator.clipboard.writeText(state.code);
+    toast(`部屋コード ${state.code} をコピーしました`);
+  } catch {
+    toast(`部屋コードは ${state.code} です`);
+  }
+});
+
+/* 入室 */
+async function enterRoom(code, playerId, name) {
+  state.code = code;
+  state.playerId = playerId;
+  state.joined = true;
+  localStorage.setItem('tower-name', name);
+  $('title-screen').classList.add('hidden');
+  $('hud').classList.remove('hidden');
+  $('joystick').classList.remove('hidden');
+  $('jump-btn').classList.remove('hidden');
+  $('controls-hint').classList.remove('hidden');
+  localMesh.visible = true;
+  connectEvents();
+  toast(`部屋 ${code} に入りました`);
+}
+function setTitleBusy(busy) {
+  $('create-room-btn').disabled = busy;
+  $('join-room-btn').disabled = busy;
+}
+$('player-name').value = localStorage.getItem('tower-name') || '';
+$('create-room-btn').addEventListener('click', async () => {
+  const name = $('player-name').value.trim() || 'ななし';
+  $('title-error').textContent = '';
+  setTitleBusy(true);
+  try {
+    const data = await api('/api/rooms', { name });
+    await enterRoom(data.code, data.playerId, name);
+    setTimeout(() => toast('ステージ選択から1Fへ出発できます'), 1400);
+  } catch (err) {
+    $('title-error').textContent = err.message;
+  } finally {
+    setTitleBusy(false);
+  }
+});
+$('join-room-btn').addEventListener('click', async () => {
+  const name = $('player-name').value.trim() || 'ななし';
+  const code = $('join-code').value.trim().toUpperCase();
+  $('title-error').textContent = '';
+  if (code.length !== 4) {
+    $('title-error').textContent = '部屋コードは4文字です';
+    return;
+  }
+  setTitleBusy(true);
+  try {
+    const data = await api(`/api/rooms/${code}/join`, { name });
+    await enterRoom(data.code, data.playerId, name);
+  } catch (err) {
+    $('title-error').textContent = err.message;
+  } finally {
+    setTitleBusy(false);
+  }
+});
+$('join-code').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') $('join-room-btn').click();
+});
+
+/* 退室通知 */
+window.addEventListener('pagehide', () => {
+  if (!state.joined) return;
+  const body = JSON.stringify({ playerId: state.playerId });
+  navigator.sendBeacon(
+    `/api/rooms/${state.code}/leave`,
+    new Blob([body], { type: 'application/json' })
+  );
+});
+
+/* ============================================================
+ * メインループ
+ * ============================================================ */
+localMesh.visible = false;
+const clock = new THREE.Clock();
+const camTargetPos = new THREE.Vector3();
+const camLookAt = new THREE.Vector3(0, 6, -20);
+
+function animateCharacter(mesh, animState, t, phase = 0) {
+  const body = mesh.userData.body;
+  if (!body) return;
+  if (animState === 'run') {
+    body.position.y = Math.abs(Math.sin(t * 11 + phase)) * 0.11;
+    body.rotation.x = 0.13;
+    mesh.userData.staff.rotation.x = Math.sin(t * 11 + phase) * 0.35;
+  } else if (animState === 'jump') {
+    body.position.y = 0.05;
+    body.rotation.x = -0.1;
+    mesh.userData.staff.rotation.x = -0.5;
+  } else {
+    body.position.y = Math.sin(t * 2.2 + phase) * 0.03;
+    body.rotation.x = 0;
+    mesh.userData.staff.rotation.x = Math.sin(t * 2.2 + phase) * 0.06;
+  }
+  mesh.userData.gem.rotation.y = t * 2.4 + phase;
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+  const now = performance.now();
+
+  // 環境アニメーション
+  if (lobbyGroup.visible) {
+    for (const c of lobbyGroup.userData.crystals) {
+      c.rotation.y = t * 1.4;
+      c.position.y = 0.95 + Math.sin(t * 1.8 + c.position.x) * 0.1;
+    }
+    for (const island of lobbyGroup.userData.islands) {
+      island.position.y = island.userData.baseY + Math.sin(t * 0.55 + island.position.x) * 0.7;
+    }
+    const gate = lobbyGroup.userData.gate;
+    gate.userData.doorGlow.material.opacity = 0.42 + Math.sin(t * 2.6) * 0.16;
+    lobbyGroup.userData.tower.userData.spireGem.rotation.y = t * 0.9;
+  }
+  if (stageGroup.visible) {
+    stageCrystalMeshes.forEach((mesh, i) => {
+      if (!mesh.visible) return;
+      mesh.rotation.y = t * 2.0 + i;
+      mesh.position.y = mesh.userData.baseY + Math.sin(t * 2.4 + i * 1.7) * 0.14;
+    });
+    if (stageDoorGlow && state.doorOpen) {
+      stageDoorGlow.material.opacity = 0.45 + Math.sin(t * 3.2) * 0.2;
+    }
+    const ring = stageGroup.userData.startRing;
+    ring.scale.setScalar(1 + Math.sin(t * 2.8) * 0.05);
+  }
+
+  if (!state.joined) {
+    // タイトル背景: ロビーをゆっくり周回
+    const a = t * 0.07;
+    camera.position.set(Math.sin(a) * 21, 7.5 + Math.sin(t * 0.16) * 1.6, Math.cos(a) * 21 + 2);
+    camera.lookAt(0, 9, -18);
+    renderer.render(scene, camera);
+    return;
+  }
+
+  updateLocalPlayer(dt, now);
+  animateCharacter(localMesh, local.animState, t);
+
+  // 他プレイヤー補間
+  let phase = 1;
+  for (const p of state.players.values()) {
+    if (p.id === state.playerId || !p.mesh) continue;
+    p.mesh.position.lerp(p.target, 1 - Math.exp(-11 * dt));
+    let diff = p.targetRy - p.mesh.rotation.y;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    p.mesh.rotation.y += diff * Math.min(1, dt * 12);
+    animateCharacter(p.mesh, p.state || 'idle', t, phase++ * 1.3);
+  }
+
+  // カメラ追従
+  const dist = state.scene === 'stage' ? Math.min(camDist, 9.5) : camDist;
+  camTargetPos.set(
+    local.pos.x + Math.sin(camYaw) * Math.cos(camPitch) * dist,
+    local.pos.y + 1.7 + Math.sin(camPitch) * dist,
+    local.pos.z + Math.cos(camYaw) * Math.cos(camPitch) * dist
+  );
+  if (state.scene === 'stage') {
+    camTargetPos.x = Math.min(14.6, Math.max(-14.6, camTargetPos.x));
+    camTargetPos.y = Math.min(12.4, Math.max(0.7, camTargetPos.y));
+    camTargetPos.z = Math.min(16.2, Math.max(-16.2, camTargetPos.z));
+  } else {
+    camTargetPos.y = Math.max(0.8, camTargetPos.y);
+  }
+  camera.position.lerp(camTargetPos, 1 - Math.exp(-7 * dt));
+  camLookAt.lerp(new THREE.Vector3(local.pos.x, local.pos.y + 1.75, local.pos.z), 1 - Math.exp(-10 * dt));
+  camera.lookAt(camLookAt);
+
+  renderer.render(scene, camera);
+}
+applySceneVisibility();
+animate();
+</script>
+</body>
+</html>

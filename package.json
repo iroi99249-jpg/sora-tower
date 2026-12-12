@@ -1,0 +1,1 @@
+{"description":"塔を登る3Dマルチオンラインゲーム（試作）","engines":{"node":">=18"},"name":"tower-game","private":true,"scripts":{"start":"node server.js","test":"node test/smoke.mjs"},"type":"commonjs","version":"0.1.0"}
